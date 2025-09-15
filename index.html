@@ -3,23 +3,33 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>BLE — список и RSSI</title>
+  <title>BLE: список устройств и RSSI</title>
   <style>
-    body{font-family:system-ui,Segoe UI,Roboto,Arial;margin:20px}
-    table{border-collapse:collapse;width:100%;max-width:900px}
-    th,td{border:1px solid #ddd;padding:8px;text-align:left}
-    th{background:#f4f4f4}
-    .err{color:#900}
+    body {font-family:system-ui,Segoe UI,Roboto,Arial;margin:20px}
+    button {padding:8px 14px;font-size:15px;cursor:pointer;border-radius:6px;border:1px solid #888;background:#f0f0f0}
+    #status {margin:10px 0}
+    #devicesTable {border-collapse:collapse;width:100%;margin-top:1em;font-family:system-ui}
+    #devicesTable th,#devicesTable td {border:1px solid #ccc;padding:6px 10px}
+    #devicesTable th {background:#eee}
+    .rssi-strong {color:#060;font-weight:bold}
+    .rssi-medium {color:#c90}
+    .rssi-weak {color:#900}
+    .err {color:#900}
   </style>
 </head>
 <body>
   <h1>BLE: устройства и RSSI</h1>
-
   <div id="status">Готов.</div>
   <button id="scanBtn">Запустить сканирование</button>
+
   <table id="devicesTable" hidden>
     <thead>
-      <tr><th>id / name</th><th>Адрес (если есть)</th><th>Последний RSSI (dBm)</th><th>Последнее объявление</th></tr>
+      <tr>
+        <th>Устройство</th>
+        <th>ID</th>
+        <th>RSSI</th>
+        <th>Инфо</th>
+      </tr>
     </thead>
     <tbody></tbody>
   </table>
@@ -40,7 +50,11 @@
       if (!row) {
         row = document.createElement('tr');
         row.dataset.key = key;
-        row.innerHTML = `<td class="idname"></td><td class="addr"></td><td class="rssi"></td><td class="adv"></td>`;
+        row.innerHTML = `
+          <td class="name"></td>
+          <td class="id"></td>
+          <td class="rssi"></td>
+          <td class="adv"></td>`;
         tbody.appendChild(row);
         table.hidden = false;
       }
@@ -53,38 +67,46 @@
         return;
       }
 
-      // Проверка наличия watchAdvertisements
       try {
-        // Запрос устройства (пользователь выберет одно из видимых)
         setStatus('Открываю диалог выбора устройства...');
         const device = await navigator.bluetooth.requestDevice({
-          acceptAllDevices: true,
-          optionalServices: [] // не требуется для чтения рекламы
+          acceptAllDevices: true
         });
 
         if (!('watchAdvertisements' in device)) {
-          setStatus('watchAdvertisements() отсутствует в этом устройстве/браузере.', true);
+          setStatus('watchAdvertisements() отсутствует в этом браузере.', true);
           return;
         }
 
         await device.watchAdvertisements();
 
         device.addEventListener('advertisementreceived', (event) => {
-          // event.rssi содержит RSSI в dBm при поддержке
           const key = event.device.id || event.device.name || Math.random().toString(36).slice(2,9);
           const row = ensureRow(key);
-          row.querySelector('.idname').textContent = `${event.device.name || '(без имени)'} (${event.device.id || '-'})`;
-          row.querySelector('.addr').textContent = event.device.gatt && event.device.gatt.connected ? 'gatt-connected' : '-';
-          row.querySelector('.rssi').textContent = ('rssi' in event) ? `${event.rssi} dBm` : 'RSSI недоступен';
-          // Краткая инфа об advertisement (localName, serviceData)
+
+          row.querySelector('.name').textContent = event.device.name || '(без имени)';
+          row.querySelector('.id').textContent = event.device.id || '-';
+
+          let rssiText = 'RSSI недоступен';
+          let cls = '';
+          if ('rssi' in event) {
+            const rssi = event.rssi;
+            rssiText = `${rssi} dBm`;
+            if (rssi > -60) cls = 'rssi-strong';
+            else if (rssi > -80) cls = 'rssi-medium';
+            else cls = 'rssi-weak';
+          }
+          const rssiCell = row.querySelector('.rssi');
+          rssiCell.textContent = rssiText;
+          rssiCell.className = cls;
+
           const advParts = [];
-          if (event.device && event.device.name) advParts.push(`name:${event.device.name}`);
           if (event.uuids && event.uuids.length) advParts.push(`uuids:${event.uuids.join(',')}`);
           if (event.manufacturerData && event.manufacturerData.size) advParts.push(`manufacturerData:${event.manufacturerData.size}`);
           row.querySelector('.adv').textContent = advParts.join('; ') || '-';
         });
 
-        setStatus('watchAdvertisements запущен. Смотрите таблицу при поступлении рекламных пакетов.');
+        setStatus('Сканирование запущено. Ждите появление устройств.');
       } catch (err) {
         setStatus('Ошибка: ' + (err && err.message || String(err)), true);
       }
